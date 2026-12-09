@@ -601,6 +601,10 @@ namespace apogee {
         // Registers the routes declared with decorators on every Controller
         // subclass (see controller.grav); how many.
         fn discover() -> int { return RouteDiscovery.discover(self); }
+        // C's decorated actions, registered here: inside a group they take its
+        // prefix, name prefix and middleware (how a @Mounted controller gets
+        // its routes); how many routes it added.
+        fn mount<C>() -> int { return RouteDiscovery.register(self, reflect(C)); }
 
         // ── introspection ──────────────────────────────────────────────────────
         fn all() -> Array<RouteDef> { return self.routes; }

@@ -6,6 +6,14 @@ compiler versions it builds with.
 
 ## Unreleased
 
+- `@Mounted` controllers and `router.mount::<C>()`: a controller whose routes
+  belong inside a group (a module's prefix, its auth middleware) wears
+  `@Mounted`; `discover()` skips it, and its route file mounts it in that group,
+  where its decorated actions take the group's prefix, name prefix and
+  middleware. A controller nobody mounts (a module that is switched off) has
+  no routes, instead of being discovered at the root without the group's
+  middleware.
+
 ## 0.3.1 (2026-12-09)
 
 - Needs grav 1.15.0 or later: with 1.14, the standard library's `Pool` and

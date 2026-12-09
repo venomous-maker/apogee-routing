@@ -20,7 +20,23 @@
 // Method decorators: @Get/@Post/@Put/@Patch/@Delete/@Options/@Any(uri),
 // @Route("GET|POST", uri), @Name(name), @Middleware(name) (repeatable),
 // @WithoutMiddleware(name), @Where(param, pattern), @Signed. Class
-// decorators: @Prefix(uri), @Name(prefix), @Middleware(name) (repeatable).
+// decorators: @Prefix(uri), @Name(prefix), @Middleware(name) (repeatable),
+// @Mounted.
+//
+// A controller whose routes belong inside a group (a module's prefix, its
+// auth middleware) wears @Mounted: discover() leaves it alone, and the route
+// file mounts it where it belongs, under that group's prefix, name prefix and
+// middleware. A controller nobody mounts (a module that is switched off) has
+// no routes at all.
+//
+//   @Mounted @Prefix("/leads")
+//   class LeadController extends Controller {
+//       @Get("/") @Middleware("permission:leads.view")
+//       fn index(req: Request) -> Response { ... }
+//   }
+//   r.prefix("v1/crm").middleware(["auth:sanctum"]).group(fn(r: Router) {
+//       r.mount::<LeadController>()                // GET /v1/crm/leads, behind auth
+//   })
 import "std"
 import "router.grav"
 import "route.grav"
@@ -33,14 +49,21 @@ namespace apogee {
 
     class RouteDiscovery {
         // Registers every concrete Controller subclass's decorated actions on
-        // `router`; how many routes it added.
+        // `router` (not a @Mounted one: its route file mounts it); how many
+        // routes it added.
         static fn discover(router: Router) -> int {
             let n = 0;
             for (cls in ClassInfo.all(reflect(Controller))) {
                 if (cls.constructors().isEmpty()) { continue; }             // abstract
+                if (RouteDiscovery.mounted(cls)) { continue; }
                 n += RouteDiscovery.register(router, cls);
             }
             return n;
+        }
+        // Whether `cls` wears @Mounted (registered only where a route file mounts it).
+        static fn mounted(cls: ClassInfo) -> bool {
+            for (d in cls.decorators()) { if (d.name == "Mounted") { return true; } }
+            return false;
         }
         static fn register(router: Router, cls: ClassInfo) -> int {
             let prefix = "";

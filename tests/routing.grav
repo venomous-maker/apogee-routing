@@ -191,6 +191,31 @@ test "decorator routes on controllers, found by discover()" {
     assertEq(r.url("orders.show", {"id": 4 as any}), "/orders/4")
 }
 
+@Mounted @Prefix("/invoices") @Name("invoices.")
+class MountedInvoiceController extends Controller {
+    constructor() {}
+    @Get("/") @Name("index") @Middleware("stamp")
+    fn index(req: Request) -> Response { return Response.text("invoices") }
+    @Get("/{id}") @Name("show")
+    fn show(req: Request, id: string) -> Response { return Response.text("invoice " + id) }
+}
+
+test "a @Mounted controller: skipped by discover(), mounted inside a group" {
+    let r = new Router(new Container())
+    r.aliasInstance("stamp", new FnMiddleware(fn(req: Request, next: fn(Request) -> Response) -> Response { return next(req).header("X-Stamp", "1") }))
+    r.aliasInstance("gate", new FnMiddleware(fn(req: Request, next: fn(Request) -> Response) -> Response { return next(req).header("X-Gate", "1") }))
+    r.discover()
+    let k = new HttpKernel(r)
+    assertEq(call(k, "GET", "/invoices").statusCode(), 404)             // not discovered
+    r.prefix("v1/billing").name("billing.").middleware(["gate"]).group(fn(g: Router) { assertEq(g.mount::<MountedInvoiceController>(), 2) })
+    let k2 = new HttpKernel(r)
+    let res = call(k2, "GET", "/v1/billing/invoices")
+    assertEq("${res.body()} ${res.getHeader("X-Gate")} ${res.getHeader("X-Stamp")}", "invoices 1 1")
+    assertEq(call(k2, "GET", "/v1/billing/invoices/7").body(), "invoice 7")
+    assertEq(call(k2, "GET", "/invoices/7").statusCode(), 404)
+    assertEq(r.url("billing.invoices.show", {"id": 7 as any}), "/v1/billing/invoices/7")
+}
+
 test "middleware: global, groups, each once, unknown names are errors" {
     let r = new Router(new Container())
     let order = new Array<string>()
