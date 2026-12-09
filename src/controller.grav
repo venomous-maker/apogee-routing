@@ -22,7 +22,6 @@
 // @WithoutMiddleware(name), @Where(param, pattern), @Signed. Class
 // decorators: @Prefix(uri), @Name(prefix), @Middleware(name) (repeatable).
 import "std"
-import "apogee-http"
 import "router.grav"
 import "route.grav"
 
@@ -38,7 +37,7 @@ namespace apogee {
         static fn discover(router: Router) -> int {
             let n = 0;
             for (cls in ClassInfo.all(reflect(Controller))) {
-                if (cls.constructors().size() == 0) { continue; }             // abstract
+                if (cls.constructors().isEmpty()) { continue; }             // abstract
                 n += RouteDiscovery.register(router, cls);
             }
             return n;
@@ -64,10 +63,10 @@ namespace apogee {
                         default: {}
                     }
                 }
-                if (methods.size() == 0) { continue; }
+                if (methods.isEmpty()) { continue; }
                 let full = RouteDef.normalize(prefix + "/" + uri);
                 let r = router.matching(methods, full, router.controllerNamed(cls.name, m.name)).describe(cls.name + "@" + m.name);
-                if (classMiddleware.size() > 0) { r.middleware(classMiddleware); }
+                if (!classMiddleware.isEmpty()) { r.middleware(classMiddleware); }
                 for (d in m.decorators) {
                     switch (d.name) {
                         case "Name": r.name(namePrefix + d.text(0))

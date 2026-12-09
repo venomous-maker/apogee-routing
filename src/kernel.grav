@@ -11,7 +11,7 @@
 // reported first, and shown in full only with `debug` on.
 import "std"
 import "std/net"
-import "apogee-http"
+import { HttpException, Renderable, Request, Response } from "apogee-http"
 import "router.grav"
 
 namespace apogee {

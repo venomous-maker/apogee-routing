@@ -9,7 +9,7 @@
 //   })
 //   router.aliasMiddleware("throttle", fn(args: Array<string>) -> Middleware { return new ThrottleRequests(limits, args) })
 import "std"
-import "apogee-http"
+import { HttpException, Middleware, Request, Response } from "apogee-http"
 
 namespace apogee {
 

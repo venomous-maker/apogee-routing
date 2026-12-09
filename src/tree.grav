@@ -5,7 +5,6 @@
 // without parameters never reach it: the router answers them from one hash
 // table keyed by path.
 import "std"
-import "apogee-http"
 import "route.grav"
 
 namespace apogee {

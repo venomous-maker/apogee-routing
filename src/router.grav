@@ -16,8 +16,8 @@
 // route added later just marks the router to compile again.
 import "std"
 import "std/net"
-import "apogee-container"
-import "apogee-http"
+import { Container } from "apogee-container"
+import { HttpException, Middleware, Pipeline, Request, Response, ValidatesWhenResolved } from "apogee-http"
 import "route.grav"
 import "tree.grav"
 import "controller.grav"
@@ -267,7 +267,7 @@ namespace apogee {
             let actions = new Array<string>();
             for (a in Str.split(api ? "index store show update destroy" : "index create store show edit update destroy", " ")) { actions.push(a); }
             for (a in actions) {
-                if (only.size() > 0 && !only.contains(a)) { continue; }
+                if (!only.isEmpty() && !only.contains(a)) { continue; }
                 if (except.contains(a)) { continue; }
                 if (cls.method(a) == null) { continue; }
                 let h = self.controllerNamed(key, a);
@@ -392,7 +392,7 @@ namespace apogee {
             let extra = params.keys();
             Sort.sort(extra);
             for (k in extra) { if (!used.contains(k)) { query.push(Url.encode(k) + "=" + Url.encode(Router.paramText(params[k]))); } }
-            return query.size() == 0 ? path : path + "?" + Str.join(query, "&");
+            return query.isEmpty() ? path : path + "?" + Str.join(query, "&");
         }
         // A value as a URL parameter: a model's key (its `id` field), else its text.
         static fn paramText(v: any) -> string {
@@ -446,7 +446,7 @@ namespace apogee {
                 for (r in self.routes) {
                     self.patterns.forEach(fn(k: string, v: string) { if (!r.constraints.containsKey(k)) { r.constraints.put(k, new Constraint(v)); } });
                     r.compiled = self.join(r);
-                    if (r.paramNames().size() == 0) {
+                    if (r.paramNames().isEmpty()) {
                         let byMethod = table.getOr(r.uri, null);
                         if (byMethod == null) { byMethod = new HashMap<string, RouteDef>(); table.put(r.uri, byMethod); }
                         for (m in r.methods) {
@@ -523,7 +523,7 @@ namespace apogee {
             let m = self.tree.find(Router.segmentsOf(path), method);
             if (m.route != null) { return self.run(m.route, req, m); }
             if (allowed == null) { allowed = m.allowedMethods(); } else { for (a in m.allowedMethods()) { if (!allowed.contains(a)) { allowed.push(a); } } }
-            if (allowed.size() > 0) {
+            if (!allowed.isEmpty()) {
                 if (allowed.contains("GET") && !allowed.contains("HEAD")) { allowed.push("HEAD"); }
                 Sort.sort(allowed);
                 if (method == "OPTIONS") { return Response.noContent().header("Allow", Str.join(allowed, ", ")); }
@@ -548,12 +548,12 @@ namespace apogee {
         private fn run(r: RouteDef, req: Request, m: RouteMatch) -> Response {
             req.routeName = r.routeName;
             req.matched = r.matched();
-            if (r.bindingKeys.size() > 0 || r.missingHandler != null || r.scoped) { req.set("apogee.route", r); }   // (for controllers' implicit binding)
+            if (!r.bindingKeys.isEmpty() || r.missingHandler != null || r.scoped) { req.set("apogee.route", r); }   // (for controllers' implicit binding)
             if (m != null) {
                 for (i, n in m.names) { req.http.setParam(n, m.values[i]); }
             }
             r.defaults.forEach(fn(k: string, v: string) { if (req.http.param(k) == "") { req.http.setParam(k, v); } });
-            if (m != null && m.names.size() > 0) {
+            if (m != null && !m.names.isEmpty()) {
                 let values = new Array<any>();
                 let parent: any = null;
                 let anyBinders = self.binders.size() + self.keyedBinders.size() + self.childBinders.size() > 0;

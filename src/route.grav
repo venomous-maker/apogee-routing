@@ -9,7 +9,7 @@
 // any; any other plain word after ":" is a binding key. (.where(p, "slug")
 // constrains to a slug.)
 import "std"
-import "apogee-http"
+import { MatchedRoute, Request, Response } from "apogee-http"
 import "router.grav"
 
 namespace apogee {
