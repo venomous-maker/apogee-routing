@@ -6,6 +6,8 @@ compiler versions it builds with.
 
 ## Unreleased
 
+## 0.3.2 (2026-12-09)
+
 - `@Mounted` controllers and `router.mount::<C>()`: a controller whose routes
   belong inside a group (a module's prefix, its auth middleware) wears
   `@Mounted`; `discover()` skips it, and its route file mounts it in that group,
