@@ -6,6 +6,8 @@ compiler versions it builds with.
 
 ## Unreleased
 
+## 0.3.3 (2026-12-15)
+
 - Route model binding finds grav-orbit models with no code on them, as
   Laravel's does: `resolveRouteBinding` and its siblings may be instance
   methods, run on a blank object (Orbit's `Model` has them all), as well as
