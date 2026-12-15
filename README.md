@@ -154,7 +154,8 @@ function when routes are compiled: a request runs through plain calls.
 ## Rate limiting
 
 `ThrottleRequests` counts hits per client in fixed windows, in memory:
-`"throttle:60,1"` is 60 a minute per IP, and `"throttle:api"` uses a named
+`"throttle:60,1"` is 60 a minute on each route for each signed-in user (for
+each IP before a guard has found one), and `"throttle:api"` uses a named
 limiter, chosen per request:
 
 ```typescript
