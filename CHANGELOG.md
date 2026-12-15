@@ -6,6 +6,8 @@ compiler versions it builds with.
 
 ## Unreleased
 
+## 0.3.4 (2026-12-15)
+
 - **Rate limits are counted per route.** Routes nobody named share their
   group's name prefix ("api."), and all counted against one allowance: ten
   sign-ins could use up another route's `throttle:10,1`. A route now counts by
