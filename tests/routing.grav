@@ -255,6 +255,30 @@ test "throttling: limits, headers, 429 with Retry-After, named limiters" {
     assertEq(call(k, "GET", "/v?vip=1").statusCode(), 200)
 }
 
+test "throttling: each route counts alone, whatever its name or ids; signed-in users count apart" {
+    let limits = new RateLimiter()
+    let r = new Router(new Container())
+    r.aliasMiddleware("throttle", fn(args: Array<string>) -> Middleware { return new ThrottleRequests(limits, args) })
+    r.prefix("api").name("api.").group(fn(r: Router) {
+        r.get("/a", ok("a")).middleware(["throttle:1,1"])
+        r.post("/a", ok("a")).middleware(["throttle:1,1"])
+        r.get("/b/{id}", ok("b")).middleware(["throttle:1,1"])
+    })
+    let k = new HttpKernel(r)
+    assertEq("${call(k, "GET", "/api/a").statusCode()} ${call(k, "POST", "/api/a").statusCode()} ${call(k, "GET", "/api/b/1").statusCode()}", "200 200 200")
+    assertEq("${call(k, "GET", "/api/a").statusCode()} ${call(k, "GET", "/api/b/2").statusCode()}", "429 429")
+    // (behind a guard: whoever it found)
+    ThrottleRequests.userKey = fn(req: Request) -> string { return req.user as string }
+    let m = new ThrottleRequests(limits, ["1", "1"])
+    let as_ = fn(user: string) -> int {
+        let req = Request.make("GET", "/mine")
+        if (user != "") { req.user = user; req.set("auth.guard", "web") }
+        try { return m.handle(req, ok("mine")).statusCode() } catch (e: HttpException) { return e.status }
+    }
+    assertEq("${as_("1")} ${as_("2")} ${as_("")} ${as_("1")} ${as_("")}", "200 200 200 429 429")
+    ThrottleRequests.userKey = null
+}
+
 class PaymentError extends Exception { constructor(m: string) { super(m) } public fn kind() -> string { return "PaymentError" } }
 
 test "the kernel: renderers, reporting, debug pages, the fallback" {
