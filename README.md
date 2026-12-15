@@ -88,17 +88,27 @@ r.discover()      // every Controller subclass: they all have reflection through
 
 ## Route model binding
 
+A controller parameter whose class can find itself from a route value gets the
+object, or the route answers 404. Every grav-orbit model can, with no code of
+its own, as in Laravel (see grav-orbit's README: `routeKeyName()`,
+`resolveRouteBinding` and the rest, all overridable).
+
 ```typescript
-// Implicit: a controller parameter whose class has a static
-// resolveRouteBinding(value, field) gets the model for its route value.
-@Model class Post {
-    static fn resolveRouteBinding(value: string, field: string) -> any { return Post.findBy(field == "" ? "id" : field, value) }
-    fn resolveChildRouteBinding(child: string, value: string, field: string) -> any { return self.comments().find(value) }
-}
+class Post extends Model { ... fn comments() -> HasMany<Comment> { return self.hasMany() } }
+
 r.get::<PostController>("/posts/{post}", "show")             // fn show(post: Post) -> Response
 r.get::<PostController>("/p/{post:slug}", "show")            // found by its slug field
-r.get::<PostController>("/posts/{post}/comments/{comment}", "comment").scopeBindings()   // the post's own comment
+r.get::<PostController>("/posts/{post}/comments/{comment}", "comment").scopeBindings()   // the post's own comment, through comments()
+r.get::<PostController>("/bin/{post}", "show").withTrashed() // soft-deleted posts too
 r.get::<PostController>("/posts/{post}", "show").missing(fn(req: Request) -> Response { return Response.redirect("/posts") })
+r.url("posts.slug", {"post": post})                          // {post:slug}: the post's slug in the path
+
+// Any other class: resolveRouteBinding(value, field), an instance method (run
+// on a blank object) or a static one; resolveSoftDeletableRouteBinding for
+// withTrashed(); resolveChildRouteBinding(child, value, field) for scoped children.
+@Model class Report {
+    static fn resolveRouteBinding(value: string, field: string) -> any { return Reports.find(value) }
+}
 
 // Explicit, for closures too (req.route("post") is the model):
 r.bind("post", fn(id: string, req: Request) -> any { return Post.find(id) })
@@ -108,7 +118,8 @@ r.scopeBindings().group(fn(r: Router) { ... })
 ```
 
 A binding that finds nothing is a 404, or the route's `missing()`
-response. Bound models are injected into controller actions by type, and
+response. The router looks up each class's binding methods once and keeps
+them. Bound models are injected into controller actions by type, and
 `req.route(name)` / `req.get(name)` gives them to closures. In a pattern,
 `{name:word}` is a binding key unless `word` is a constraint shorthand
 (`int`, `number`, `alpha`, `alnum`, `uuid`, `ulid`, `hex`, `any`) or a

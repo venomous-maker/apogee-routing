@@ -6,6 +6,17 @@ compiler versions it builds with.
 
 ## Unreleased
 
+- Route model binding finds grav-orbit models with no code on them, as
+  Laravel's does: `resolveRouteBinding` and its siblings may be instance
+  methods, run on a blank object (Orbit's `Model` has them all), as well as
+  static ones (which still work, and win).
+- `.withTrashed()` on a route: bound parameters find soft-deleted models too
+  (`resolveSoftDeletableRouteBinding`, and the child version on scoped routes).
+- `r.url()` fills a `{post:slug}` parameter with the model's `slug`, not its id.
+- Each class's binding methods are looked up once, not on every request: a
+  bound controller route takes 5 to 10% less time (route values bound per
+  request, A/B against 0.3.2, alternating runs; unbound routes unchanged).
+
 ## 0.3.2 (2026-12-09)
 
 - `@Mounted` controllers and `router.mount::<C>()`: a controller whose routes

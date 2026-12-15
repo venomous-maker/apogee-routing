@@ -355,3 +355,37 @@ test "route binding: implicit by parameter type, custom keys, scoped children, m
     assertEq(call(k2, "GET", "/w/grace/books/20").body(), "Compilers")
     assertEq(call(k2, "GET", "/w/grace/books/10").statusCode(), 404)
 }
+
+// Laravel's way, which Orbit's Model follows: instance methods, run on a blank object.
+@Model class Gadget {
+    public id: long = 0  public code: string = ""  public gone: bool = false
+    constructor() {}
+    static fn of(id: long, code: string, gone: bool) -> Gadget { let g = new Gadget(); g.id = id; g.code = code; g.gone = gone; return g }
+    fn routeKey() -> string { return self.code }
+    fn resolveRouteBinding(value: string, field: string) -> any { return Gadget.lookup(value, field, false) }
+    fn resolveSoftDeletableRouteBinding(value: string, field: string) -> any { return Gadget.lookup(value, field, true) }
+    static fn lookup(value: string, field: string, trashed: bool) -> any {
+        for (g in [Gadget.of(1, "g-one", false), Gadget.of(2, "g-two", true)]) {
+            if ((field == "id" ? "${g.id}" : g.code) == value && (trashed || !g.gone)) { return g }
+        }
+        return null
+    }
+}
+class GadgetController extends Controller {
+    constructor() {}
+    fn show(gadget: Gadget) -> Response { return Response.text("gadget ${gadget.id}") }
+}
+
+test "route binding: instance resolveRouteBinding, withTrashed(), URLs by a binding key" {
+    let r = new Router(new Container())
+    r.get::<GadgetController>("/gadgets/{gadget}", "show").name("gadgets.show")
+    r.get::<GadgetController>("/all-gadgets/{gadget}", "show").withTrashed()
+    r.get::<GadgetController>("/gadget-ids/{gadget:id}", "show").name("gadgets.byId")
+    let k = new HttpKernel(r)
+    assertEq(call(k, "GET", "/gadgets/g-one").body(), "gadget 1")                    // on a blank Gadget
+    assertEq(call(k, "GET", "/gadgets/g-two").statusCode(), 404)                     // soft-deleted
+    assertEq(call(k, "GET", "/all-gadgets/g-two").body(), "gadget 2")                // .withTrashed()
+    assertEq(call(k, "GET", "/gadget-ids/1").body(), "gadget 1")
+    assertEq(r.url("gadgets.show", {"gadget": Gadget.of(1, "g-one", false)}), "/gadgets/g-one")   // routeKey()
+    assertEq(r.url("gadgets.byId", {"gadget": Gadget.of(7, "g-seven", false)}), "/gadget-ids/7") // {gadget:id}: its id
+}

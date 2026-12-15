@@ -108,6 +108,8 @@ namespace apogee {
         public scoped: bool
         // What answers when a bound parameter finds nothing (else a 404).
         public missingHandler: fn(Request) -> Response
+        // Bound parameters find soft-deleted models too (.withTrashed()).
+        public trashed: bool
 
         // (what a request is told it matched: made once, shared)
         private matchedInfo: MatchedRoute = null
@@ -133,6 +135,7 @@ namespace apogee {
             self.bindingKeys = new HashMap<string, string>();
             self.scoped = false;
             self.missingHandler = null;
+            self.trashed = false;
             self.segments = RouteDef.parse(self.uri, self.constraints, self.bindingKeys);
         }
 
@@ -158,6 +161,9 @@ namespace apogee {
         fn withoutScopedBindings() -> RouteDef { self.scoped = false; return self; }
         // `h` answers (a redirect, say) when a bound parameter finds nothing.
         fn missing(h: fn(Request) -> Response) -> RouteDef { self.missingHandler = h; return self; }
+        // Bound parameters find soft-deleted models too (their class's
+        // resolveSoftDeletableRouteBinding, which Orbit models have).
+        fn withTrashed(on: bool = true) -> RouteDef { self.trashed = on; return self; }
 
         // Its parameters' names, in order.
         fn paramNames() -> Array<string> {

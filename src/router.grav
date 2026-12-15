@@ -29,6 +29,46 @@ namespace apogee {
         fn routeKey() -> string
     }
 
+    // How a model class is found from a route value: its resolveRouteBinding(value, field),
+    // static or (as in Laravel, and Orbit's Model) an instance method run on a
+    // blank object, with resolveSoftDeletableRouteBinding for .withTrashed()
+    // routes and resolveChildRouteBinding(child, value, field) (and its
+    // soft-deletable twin) for the children of a scoped route. Looked up once per class.
+    class ModelBinding {
+        public cls: ClassInfo
+        public find: MethodInfo = null
+        public findTrashed: MethodInfo = null
+        public child: MethodInfo = null
+        public childTrashed: MethodInfo = null
+        // What instance methods run on (null when `find` is static).
+        private blank: any = null
+        constructor(cls: ClassInfo) {
+            self.cls = cls;
+            self.find = ModelBinding.method(cls, "resolveRouteBinding", 2);
+            self.findTrashed = ModelBinding.method(cls, "resolveSoftDeletableRouteBinding", 2);
+            self.child = ModelBinding.method(cls, "resolveChildRouteBinding", 3);
+            self.childTrashed = ModelBinding.method(cls, "resolveSoftDeletableChildRouteBinding", 3);
+            let any = self.find != null ? self.find : self.findTrashed;
+            if (any != null && !any.isStatic()) { self.blank = cls.create(); }
+        }
+        private static fn method(cls: ClassInfo, name: string, params: int) -> MethodInfo {
+            let m = cls.method(name);
+            return m != null && m.paramCount() == params ? m : null;
+        }
+        fn canFind() -> bool { return self.find != null || self.findTrashed != null; }
+        // The model `value` stands for (null: none).
+        fn resolve(value: string, field: string, trashed: bool) -> any {
+            let m = trashed && self.findTrashed != null ? self.findTrashed : self.find;
+            if (m == null) { m = self.findTrashed; }
+            return m.invoke(m.isStatic() ? null : self.blank, [value as any, field as any]);
+        }
+        // `parent`'s child `name` that `value` stands for (null: none).
+        fn resolveChild(parent: any, name: string, value: string, field: string, trashed: bool) -> any {
+            let m = trashed && self.childTrashed != null ? self.childTrashed : self.child;
+            return m.invoke(parent, [name as any, value as any, field as any]);
+        }
+    }
+
     // What a group gives the routes declared inside it.
     class GroupAttrs {
         public prefix: string = ""
@@ -79,6 +119,8 @@ namespace apogee {
         private childBinders: HashMap<string, fn(string, string, any, Request) -> any>
         // Controller actions' implicit-binding plans, by "Class@action".
         private actionPlans: HashMap<string, Array<string>>
+        // How each model class binds, by class name.
+        private bindings: HashMap<string, ModelBinding> = new HashMap<string, ModelBinding>()
         private patterns: HashMap<string, string>
         private fallbackRoute: RouteDef
         private ready: AtomicInt
@@ -158,22 +200,24 @@ namespace apogee {
                 let vi = 0;
                 let routeDef = req.get("apogee.route");
                 let scoped = routeDef is RouteDef && (routeDef as RouteDef).scoped;
+                let trashed = routeDef is RouteDef && (routeDef as RouteDef).trashed;
                 let parent: any = null;
                 for (kind in plan) {
                     if (kind == "") { continue; }
                     if (vi >= values.size()) { break; }
                     let raw = names != null && vi < names.size() ? req.http.param(names[vi]) : str(values[vi]);
                     if (kind == "value") { extras.push(raw); vi += 1; continue; }
-                    let cls = ClassInfo.forName(kind);
+                    let b = me.bindingNamed(kind);
                     let v = values[vi];
-                    if (!(ClassInfo.of(v) != null && ClassInfo.of(v).isSubclassOf(cls))) {
+                    let vc = ClassInfo.of(v);
+                    if (!(vc != null && vc.isSubclassOf(b.cls))) {
                         let field = "";
                         if (names != null && vi < names.size()) { field = me.bindingKeyOf(req, names[vi]); }
                         let pc = parent == null ? null : ClassInfo.of(parent);
-                        let via = scoped && pc != null && pc.isReflected() ? pc.method("resolveChildRouteBinding") : null;
+                        let pb = scoped && pc != null && pc.isReflected() ? me.bindingFor(pc) : null;
                         let childName = names != null && vi < names.size() ? names[vi] : "";
-                        v = via != null ? via.invoke(parent, [childName as any, raw as any, field as any])
-                                        : cls.method("resolveRouteBinding").invoke(null, [raw as any, field as any]);
+                        v = pb != null && pb.child != null ? pb.resolveChild(parent, childName, raw, field, trashed)
+                                                           : b.resolve(raw, field, trashed);
                         if (v == null) {
                             let r = req.get("apogee.route");
                             if (r is RouteDef && (r as RouteDef).missingHandler != null) { return (r as RouteDef).missingHandler(req); }
@@ -190,9 +234,27 @@ namespace apogee {
                 return Router.toResponse(out);
             };
         }
+        // How the class called `name` (or `cls`) binds.
+        fn bindingNamed(name: string) -> ModelBinding {
+            self.lock.lock();
+            let b = self.bindings.getOr(name, null);
+            self.lock.unlock();
+            return b != null ? b : self.bindingFor(ClassInfo.forName(name));
+        }
+        fn bindingFor(cls: ClassInfo) -> ModelBinding {
+            self.lock.lock();
+            let b = self.bindings.getOr(cls.name, null);
+            self.lock.unlock();
+            if (b != null) { return b; }
+            b = new ModelBinding(cls);
+            self.lock.lock();
+            self.bindings.put(cls.name, b);
+            self.lock.unlock();
+            return b;
+        }
         // Per parameter of the action: "" for one the container fills, "value"
         // for one taking a route value as text, or a model class's name (it
-        // has a static resolveRouteBinding(value, field)).
+        // has a resolveRouteBinding(value, field): Orbit models all do).
         private fn actionPlan(key: string, action: string) -> Array<string> {
             let id = key + "@" + action;
             self.lock.lock();
@@ -208,8 +270,7 @@ namespace apogee {
                         case "int", "long", "uint", "ulong", "float", "double", "bool", "string", "any", "string?": plan.push("value")
                         default: {
                             let pc = ClassInfo.forName(t);
-                            let finder = pc == null ? null : pc.method("resolveRouteBinding");
-                            plan.push(finder != null && finder.paramCount() == 2 ? pc.name : "");
+                            plan.push(pc != null && pc.isReflected() && self.bindingFor(pc).canFind() ? pc.name : "");
                         }
                     }
                 }
@@ -384,7 +445,8 @@ namespace apogee {
                     throw new ValueError("route '" + name + "' needs {" + s.param + "}");
                 }
                 used.add(s.param);
-                let text = Router.paramText(v);
+                let key = r.bindingKeys.getOr(s.param, "");
+                let text = key != "" ? Router.fieldText(v, key) : Router.paramText(v);
                 sb.appendChar(47).append(s.rest ? text : Url.encode(text));
             }
             let path = sb.length() == 0 ? "/" : sb.toString();
@@ -394,7 +456,7 @@ namespace apogee {
             for (k in extra) { if (!used.contains(k)) { query.push(Url.encode(k) + "=" + Url.encode(Router.paramText(params[k]))); } }
             return query.isEmpty() ? path : path + "?" + Str.join(query, "&");
         }
-        // A value as a URL parameter: a model's key (its `id` field), else its text.
+        // A value as a URL parameter: a model's routeKey() (Orbit: its routeKeyName() field) or `id` field, else its text.
         static fn paramText(v: any) -> string {
             if (v is string) { return v as string; }
             if (v is UrlRoutable) { return (v as UrlRoutable).routeKey(); }
@@ -406,6 +468,13 @@ namespace apogee {
                 if (id != null && id.canGet()) { return str(id.get(v)); }
             }
             return str(v);
+        }
+        // A model's `field` ({post:slug}: its slug), else as paramText.
+        static fn fieldText(v: any, field: string) -> string {
+            if (v is string) { return v as string; }
+            let info = ClassInfo.of(v);
+            let f = info != null && info.isReflected() ? info.field(field) : null;
+            return f != null && f.canGet() ? str(f.get(v)) : Router.paramText(v);
         }
         // url(name, params) with `expires` (unix seconds; 0: never) and a
         // signature over both: a link that can be checked without storing it.
@@ -548,7 +617,7 @@ namespace apogee {
         private fn run(r: RouteDef, req: Request, m: RouteMatch) -> Response {
             req.routeName = r.routeName;
             req.matched = r.matched();
-            if (!r.bindingKeys.isEmpty() || r.missingHandler != null || r.scoped) { req.set("apogee.route", r); }   // (for controllers' implicit binding)
+            if (!r.bindingKeys.isEmpty() || r.missingHandler != null || r.scoped || r.trashed) { req.set("apogee.route", r); }   // (for controllers' implicit binding)
             if (m != null) {
                 for (i, n in m.names) { req.http.setParam(n, m.values[i]); }
             }
@@ -568,8 +637,8 @@ namespace apogee {
                         if (child != null) { bound = true; found = child(raw, key, parent, req); }
                         else {
                             let pc = ClassInfo.of(parent);
-                            let via = pc != null && pc.isReflected() ? pc.method("resolveChildRouteBinding") : null;
-                            if (via != null && via.paramCount() == 3) { bound = true; found = via.invoke(parent, [n as any, raw as any, key as any]); }
+                            let pb = pc != null && pc.isReflected() ? self.bindingFor(pc) : null;
+                            if (pb != null && pb.child != null) { bound = true; found = pb.resolveChild(parent, n, raw, key, r.trashed); }
                         }
                     }
                     if (!bound) {
