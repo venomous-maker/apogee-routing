@@ -6,6 +6,15 @@ compiler versions it builds with.
 
 ## Unreleased
 
+- **Rate limits are counted per route.** Routes nobody named share their
+  group's name prefix ("api."), and all counted against one allowance: ten
+  sign-ins could use up another route's `throttle:10,1`. A route now counts by
+  its methods and pattern, so other ids in the path are no fresh allowance
+  either.
+- A signed-in user has an allowance of their own, apart from others behind the
+  same IP, once a guard has found them (`ThrottleRequests.userKey`, which
+  apogee-framework sets). Limits with `.by(key)` are unchanged.
+
 ## 0.3.3 (2026-12-15)
 
 - Route model binding finds grav-orbit models with no code on them, as
