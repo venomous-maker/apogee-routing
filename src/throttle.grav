@@ -13,8 +13,8 @@ import { HttpException, Middleware, Request, Response } from "apogee-http"
 
 namespace apogee {
 
-    // A limit: `max` hits per `seconds`, counted per key (the client's IP when
-    // none is given).
+    // A limit: `max` hits per `seconds`, counted per key (when none is
+    // given: the signed-in user, else the client's IP).
     class Limit {
         public max: int
         public seconds: int
@@ -93,6 +93,8 @@ namespace apogee {
 
     // The middleware: args are [max, minutes] or [limiterName].
     class ThrottleRequests implements Middleware {
+        // What tells one signed-in user from another ("" for none); the framework sets it.
+        static userKey: fn(Request) -> string = null
         private limits: RateLimiter
         private fixed: Limit
         private named: fn(Request) -> Limit
@@ -114,14 +116,24 @@ namespace apogee {
         fn handle(req: Request, next: fn(Request) -> Response) -> Response {
             let limit = self.named != null ? self.named(req) : self.fixed;
             if (limit.unlimited()) { return next(req); }
-            let who = limit.key != "" ? limit.key : req.ip();
-            let key = "throttle|" + self.label + "|" + (req.routeName != "" ? req.routeName : req.path()) + "|" + who;
+            let key = "throttle|" + self.label + "|" + ThrottleRequests.routeOf(req) + "|" + (limit.key != "" ? limit.key : ThrottleRequests.clientOf(req));
             let left = self.limits.attempt(key, limit.max, limit.seconds);
             if (left < 0) {
                 let wait = self.limits.availableIn(key, limit.seconds);
                 throw new HttpException(429).withHeader("Retry-After", "${wait}").withHeader("X-RateLimit-Limit", "${limit.max}").withHeader("X-RateLimit-Remaining", "0");
             }
             return next(req).header("X-RateLimit-Limit", "${limit.max}").header("X-RateLimit-Remaining", "${left}");
+        }
+        // Each route counts on its own, by its methods and pattern: not by name (routes nobody named
+        // share their group's prefix), nor by path (other ids would be fresh allowances).
+        private static fn routeOf(req: Request) -> string {
+            return req.matched != null ? Str.join(req.matched.methods, ",") + " " + req.matched.uri : req.path();
+        }
+        // The signed-in user once a guard has found one (many people may share an IP), else the IP.
+        private static fn clientOf(req: Request) -> string {
+            let tell = ThrottleRequests.userKey;
+            let id = tell != null && req.get("auth.guard") != null ? tell(req) : "";
+            return id != "" ? "user|" + id : req.ip();
         }
     }
 }
