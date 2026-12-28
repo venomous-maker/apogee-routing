@@ -96,6 +96,8 @@ namespace apogee {
         public constraints: HashMap<string, Constraint>
         public defaults: HashMap<string, string>
         public segments: Array<Segment>
+        // Its parameters' names, in order (every request it answers is given them: not to be changed).
+        public names: Array<string>
         // The handler with its middleware, joined when routes are compiled.
         public compiled: fn(Request) -> Response
         // Which router owns it (so name() can index it).
@@ -114,11 +116,12 @@ namespace apogee {
         // (what a request is told it matched: made once, shared)
         private matchedInfo: MatchedRoute = null
         fn matched() -> MatchedRoute {
-            if (self.matchedInfo == null) {
-                self.matchedInfo = new MatchedRoute(self.uri, self.routeName, self.methods, self.action, self.middlewareNames);
-            }
+            if (self.matchedInfo == null) { self.describeMatch(); }
             return self.matchedInfo;
         }
+        // (when the routes are compiled, and again for a name or a description given
+        // later: requests only read it)
+        fn describeMatch() { self.matchedInfo = new MatchedRoute(self.uri, self.routeName, self.methods, self.action, self.middlewareNames); }
         constructor(methods: Array<string>, uri: string, handler: fn(Request) -> Response, owner: Router) {
             self.methods = methods;
             self.uri = RouteDef.normalize(uri);
@@ -137,12 +140,16 @@ namespace apogee {
             self.missingHandler = null;
             self.trashed = false;
             self.segments = RouteDef.parse(self.uri, self.constraints, self.bindingKeys);
+            self.names = self.paramNames();
         }
 
         // ── fluent configuration ───────────────────────────────────────────────
         fn name(n: string) -> RouteDef { self.owner.rename(self, self.routeName, n); return self; }
         fn middleware(names: Array<string>) -> RouteDef { for (n in names) { self.middlewareNames.push(n); } self.owner.dirty(); return self; }
+        // The names written out: middleware("auth", "throttle:60,1").
+        fn middleware(...names: string) -> RouteDef { for (n in names) { self.middlewareNames.push(n); } self.owner.dirty(); return self; }
         fn withoutMiddleware(names: Array<string>) -> RouteDef { for (n in names) { self.excluded.push(n); } self.owner.dirty(); return self; }
+        fn withoutMiddleware(...names: string) -> RouteDef { for (n in names) { self.excluded.push(n); } self.owner.dirty(); return self; }
         // Constrains `param` to match `pattern` (a shorthand or a regex).
         fn where(param: string, pattern: string) -> RouteDef { self.constraints.put(param, new Constraint(pattern)); self.owner.dirty(); return self; }
         fn whereNumber(param: string) -> RouteDef { return self.where(param, "int"); }
@@ -150,11 +157,19 @@ namespace apogee {
         fn whereAlphaNumeric(param: string) -> RouteDef { return self.where(param, "alnum"); }
         fn whereUuid(param: string) -> RouteDef { return self.where(param, "uuid"); }
         fn whereIn(param: string, values: Array<string>) -> RouteDef { self.constraints.put(param, Constraint.oneOf(values)); self.owner.dirty(); return self; }
+        // The values written out: whereIn("sort", "name", "date").
+        fn whereIn(param: string, ...values: string) -> RouteDef {
+            let list = new Array<string>();
+            for (v in values) { list.push(v); }
+            return self.whereIn(param, list);
+        }
         // A value for an optional parameter left out.
         fn defaultValue(param: string, value: string) -> RouteDef { self.defaults.put(param, value); return self; }
         // Only a valid signed URL may reach it (see Router.signedUrl).
         fn signed() -> RouteDef { self.mustBeSigned = true; self.owner.dirty(); return self; }
-        fn describe(text: string) -> RouteDef { self.action = text; return self; }
+        fn describe(text: string) -> RouteDef { self.action = text; if (self.matchedInfo != null) { self.describeMatch(); } return self; }
+        // (Router.rename's work)
+        fn setName(full: string) { self.routeName = full; if (self.matchedInfo != null) { self.describeMatch(); } }
         // Each bound parameter is found through the one before it: in
         // /users/{user}/posts/{post}, only the user's own post.
         fn scopeBindings() -> RouteDef { self.scoped = true; return self; }

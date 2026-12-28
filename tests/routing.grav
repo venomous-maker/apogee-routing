@@ -413,3 +413,52 @@ test "route binding: instance resolveRouteBinding, withTrashed(), URLs by a bind
     assertEq(r.url("gadgets.show", {"gadget": Gadget.of(1, "g-one", false)}), "/gadgets/g-one")   // routeKey()
     assertEq(r.url("gadgets.byId", {"gadget": Gadget.of(7, "g-seven", false)}), "/gadget-ids/7") // {gadget:id}: its id
 }
+
+test "names written out: middleware, withoutMiddleware, whereIn, middlewareGroup" {
+    let r = new Router(new Container())
+    r.aliasMiddleware("tag", fn(args: Array<string>) -> Middleware {
+        let label = args[0]
+        return new FnMiddleware(fn(req: Request, next: fn(Request) -> Response) -> Response { return next(req).header("X-Tag-" + label, "1") })
+    })
+    r.middlewareGroup("web", "tag:a", "tag:b")
+    r.middleware("web", "tag:c").withoutMiddleware("tag:b").group(fn(r: Router) {
+        r.get("/x/{sort}", ok("x")).middleware("tag:d", "tag:e").withoutMiddleware("tag:c", "tag:e").whereIn("sort", "name", "date")
+    })
+    let k = new HttpKernel(r)
+    let res = call(k, "GET", "/x/date")
+    assertEq("${res.body()} ${res.getHeader("X-Tag-a")}|${res.getHeader("X-Tag-b")}|${res.getHeader("X-Tag-c")}|${res.getHeader("X-Tag-d")}|${res.getHeader("X-Tag-e")}", "x 1|||1|")
+    assertEq(call(k, "GET", "/x/size").statusCode(), 404)
+}
+
+test "what a request matched: the name and description given last, on many threads" {
+    let r = new Router(new Container())
+    let seen = new AtomicInt(0)
+    let route = r.get("/m/{id}", fn(req: Request) -> Response { if (req.matched.name == "m.show" && req.matched.action == "shown") { seen.add(1) } return Response.text("m") })
+    route.name("m.old")
+    r.compile()
+    route.describe("shown")
+    route.name("m.show")
+    let k = new HttpKernel(r)
+    let ts = new Array<Thread>()
+    for (t in 0..4) { ts.push(Thread.spawn(fn() { for (i in 0..50) { call(k, "GET", "/m/${i}") } })) }
+    for (t in ts) { t.join() }
+    assertEq(seen.get(), 200 as long)
+}
+
+test "rate limits: windows that are over are dropped, longer ones are kept" {
+    let limits = new RateLimiter()
+    assertEq(limits.attempt("day", 5, 86400), 4)
+    for (i in 0..1500) { limits.attempt("old${i}", 5, 1) }
+    Time.sleepMs(1100)
+    for (i in 0..1500) { limits.attempt("new${i}", 5, 60) }
+    assertEq(limits.size() < 1600, true)                              // (the 1,500 old ones are gone)
+    assertEq(limits.attempt("day", 5, 86400), 3)
+}
+
+test "a rest-of-path parameter keeps its route's own name" {
+    let r = new Router(new Container())
+    r.get("/d/{path*}", fn(req: Request) -> Response { return echoParams(req) })
+    r.post("/d/{slug*}", fn(req: Request) -> Response { return echoParams(req) })
+    let k = new HttpKernel(r)
+    assertEq("${call(k, "GET", "/d/a/b").body()} ${call(k, "POST", "/d/a/b").body()}", "path=a/b slug=a/b")
+}

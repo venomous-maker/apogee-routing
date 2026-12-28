@@ -34,7 +34,7 @@
 //       @Get("/") @Middleware("permission:leads.view")
 //       fn index(req: Request) -> Response { ... }
 //   }
-//   r.prefix("v1/crm").middleware(["auth:sanctum"]).group(fn(r: Router) {
+//   r.prefix("v1/crm").middleware("auth:sanctum").group(fn(r: Router) {
 //       r.mount::<LeadController>()                // GET /v1/crm/leads, behind auth
 //   })
 import "std"

@@ -78,7 +78,7 @@ namespace apogee {
         // When nothing matched the method but a route matched the path: the
         // methods that would have (for 405 and OPTIONS).
         public allowed: Array<string>
-        constructor() { self.route = null; self.names = new Array<string>(); self.values = new Array<string>(); self.allowed = null; }
+        constructor() { self.route = null; self.names = null; self.values = new Array<string>(); self.allowed = null; }
         fn allow(routes: HashMap<string, RouteDef>) {
             if (self.allowed == null) { self.allowed = new Array<string>(); }
             RouteTree.collect(routes, self.allowed);
@@ -112,7 +112,11 @@ namespace apogee {
 
         fn find(segs: Array<string>, method: string) -> RouteMatch {
             let m = new RouteMatch();
-            m.route = self.walk(self.root, segs, 0, method, m);
+            let r = self.walk(self.root, segs, 0, method, m);
+            m.route = r;
+            // (the route's own names, for as many values as matched: optional ones may be left out)
+            let names = r == null ? new Array<string>() : r.names;
+            m.names = names.size() == m.values.size() ? names : names.slice(0, m.values.size());
             return m;
         }
         private fn walk(node: RouteNode, segs: Array<string>, i: int, method: string, m: RouteMatch) -> RouteDef {
@@ -135,11 +139,9 @@ namespace apogee {
             if (node.params != null) {
                 for (e in node.params) {
                     if (e.constraint != null && !e.constraint.accepts(seg)) { continue; }
-                    m.names.push(e.name);
                     m.values.push(seg);
                     let r = self.walk(e.node, segs, i + 1, method, m);
                     if (r != null) { return r; }
-                    m.names.pop();
                     m.values.pop();
                 }
             }
@@ -147,7 +149,7 @@ namespace apogee {
                 let rest = Str.join(segs.slice(i, segs.size()), "/");
                 if (node.restConstraint == null || node.restConstraint.accepts(rest)) {
                     let r = RouteTree.pick(node.restRoutes, method);
-                    if (r != null) { m.names.push(node.restName); m.values.push(rest); return r; }
+                    if (r != null) { m.values.push(rest); return r; }
                     m.allow(node.restRoutes);
                 }
             }
