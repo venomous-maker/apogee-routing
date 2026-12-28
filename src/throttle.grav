@@ -32,7 +32,9 @@ namespace apogee {
     class Window {
         public start: long
         public hits: int
-        constructor(start: long) { self.start = start; self.hits = 0; }
+        // When it is over, and can be dropped.
+        public ends: long
+        constructor(start: long, length: long) { self.start = start; self.hits = 0; self.ends = start + length; }
     }
 
     // Counts hits per key in fixed windows, in memory (one process). Old
@@ -59,10 +61,11 @@ namespace apogee {
             self.lock.lock();
             let w = self.windows.getOr(key, null);
             if (w == null || now - w.start >= (seconds as long) * 1000) {
-                w = new Window(now);
+                w = new Window(now, (seconds as long) * 1000);
                 self.windows.put(key, w);
                 self.sweeps += 1;
-                if (self.sweeps >= 1024) { self.sweep(now); }
+                // (as many new windows as are kept, so a sweep costs each of them little)
+                if (self.sweeps >= 1024 && self.sweeps >= self.windows.size() / 2) { self.sweep(now); }
             }
             w.hits += 1;
             let left = w.hits <= max ? max - w.hits : -1;
@@ -82,11 +85,13 @@ namespace apogee {
             return left;
         }
         fn clear(key: string) { self.lock.lock(); self.windows.remove(key); self.lock.unlock(); }
-        // (under the lock: drops windows older than a day's worth, and any expired one)
+        // How many windows are kept now.
+        fn size() -> int { self.lock.lock(); let n = self.windows.size(); self.lock.unlock(); return n; }
+        // (under the lock: drops the windows that are over)
         private fn sweep(now: long) {
             self.sweeps = 0;
             let old = new Array<string>();
-            self.windows.forEach(fn(k: string, w: Window) { if (now - w.start > 3600000) { old.push(k); } });
+            self.windows.forEach(fn(k: string, w: Window) { if (now >= w.ends) { old.push(k); } });
             for (k in old) { self.windows.remove(k); }
         }
     }
@@ -127,7 +132,9 @@ namespace apogee {
         // Each route counts on its own, by its methods and pattern: not by name (routes nobody named
         // share their group's prefix), nor by path (other ids would be fresh allowances).
         private static fn routeOf(req: Request) -> string {
-            return req.matched != null ? Str.join(req.matched.methods, ",") + " " + req.matched.uri : req.path();
+            let m = req.matched;
+            if (m == null) { return req.path(); }
+            return (m.methods.size() == 1 ? m.methods[0] : Str.join(m.methods, ",")) + " " + m.uri;
         }
         // The signed-in user once a guard has found one (many people may share an IP), else the IP.
         private static fn clientOf(req: Request) -> string {
