@@ -1,0 +1,42 @@
+// grav bench bench/routing.grav — what routing a request costs (each makes its request and response).
+import "std"
+import "std/net"
+import "../src/all.grav"
+use apogee.*
+
+class Hello { public word: string = "hello" }
+class BenchController extends Controller {
+    private hello: Hello
+    constructor(hello: Hello) { self.hello = hello }
+    fn show(req: Request, id: string) -> Response { return Response.text(self.hello.word + id) }
+}
+class B {
+    static n: long = 0
+    static kernel: HttpKernel = B.make()
+    static limits: RateLimiter = new RateLimiter()
+    static fn make() -> HttpKernel {
+        let r = new Router(new Container())
+        let ok = fn(req: Request) -> Response { return Response.text("ok") }
+        for (i in 0..100) { r.get("/section${i}", ok); r.get("/section${i}/{id:int}/items/{item}", ok) }
+        r.aliasMiddleware("tag", fn(args: Array<string>) -> Middleware {
+            return new FnMiddleware(fn(req: Request, next: fn(Request) -> Response) -> Response { return next(req) })
+        })
+        let limits = new RateLimiter()
+        r.aliasMiddleware("throttle", fn(args: Array<string>) -> Middleware { return new ThrottleRequests(limits, args) })
+        r.get("/layered", ok).middleware(["tag:1", "tag:2", "tag:3", "tag:4", "tag:5"])
+        r.get("/limited", ok).middleware(["throttle:1000000000,1"])
+        r.get::<BenchController>("/hello/{id:int}", "show")
+        r.get("/pages/{page?}", ok).defaultValue("page", "1")
+        r.compile()
+        return new HttpKernel(r)
+    }
+    static fn go(path: string) { B.n += B.kernel.handleRequest(Request.make("GET", path)).statusCode() }
+}
+bench "making a request" { if (Request.make("GET", "/section50").path() != "") { B.n += 1 } }
+bench "literal path" { B.go("/section50") }
+bench "two parameters" { B.go("/section50/42/items/abc") }
+bench "optional, by its default" { B.go("/pages") }
+bench "five middleware" { B.go("/layered") }
+bench "throttled" { B.go("/limited") }
+bench "controller, injected" { B.go("/hello/42") }
+bench "not found" { B.go("/nowhere/at/all") }
