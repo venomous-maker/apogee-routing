@@ -14,7 +14,7 @@ import "apogee-routing"
 let r = new Router(container)
 r.get("/", fn(req: Request) -> Response { return Response.text("home") }).name("home")
 r.get::<UserController>("/users/{id:int}", "show").name("users.show")
-r.prefix("admin").name("admin.").middleware(["auth", "throttle:60,1"]).group(fn(r: Router) {
+r.prefix("admin").name("admin.").middleware("auth", "throttle:60,1").group(fn(r: Router) {
     r.resource::<PostController>("posts")      // index create store show edit update destroy
 })
 r.bind("post", fn(id: string, req: Request) -> any { return Post.find(id) })   // {post}: a Post, or 404
@@ -36,7 +36,7 @@ Patterns: `{id}`, `{id:int}` (shorthands `int`, `number`, `alpha`, `alnum`,
 `{post:slug}` (a binding key),
 `{page?}` (optional, with `defaultValue`), `{path*}` (the rest of the path).
 On a route: `.where(param, pattern)` (also `"slug"`), `whereNumber`, `whereAlpha`,
-`whereUuid`, `whereIn(param, values)`, `.name()`, `.middleware()`,
+`whereUuid`, `whereIn("sort", "name", "date")`, `.name()`, `.middleware()`,
 `.withoutMiddleware()`, `.signed()`. `router.pattern(param, pattern)`
 applies to every route.
 
@@ -48,7 +48,7 @@ other methods is a 405 with `Allow`; `OPTIONS` is answered from the routes;
 ## Groups
 
 ```typescript
-r.prefix("api/v1").name("api.").middleware(["api"]).where("id", "int").group(fn(r: Router) { ... })
+r.prefix("api/v1").name("api.").middleware("api").where("id", "int").group(fn(r: Router) { ... })
 ```
 
 Groups nest: prefixes join, name prefixes join, middleware adds up, and
@@ -142,7 +142,7 @@ compared in constant time, and may expire.
 ```typescript
 r.aliasMiddleware("throttle", fn(args: Array<string>) -> Middleware { return new ThrottleRequests(limits, args) })
 r.aliasInstance("auth", new Authenticate(guard))
-r.middlewareGroup("web", ["session", "csrf"])
+r.middlewareGroup("web", "session", "csrf")
 r.use("request-id")                                   // on every route
 ```
 
