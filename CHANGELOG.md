@@ -6,6 +6,35 @@ compiler versions it builds with.
 
 ## Unreleased
 
+### Requirements
+
+- Needs grav 1.24.0-beta.8 or later, for variadic methods.
+
+### Added
+
+- The names written out, beside the forms that take an array: `middleware("auth",
+  "throttle:60,1")` and `withoutMiddleware(...)` on routes and groups, `whereIn("sort",
+  "name", "date")`, `middlewareGroup("web", "session", "csrf")`.
+- `RateLimiter.size()`: how many windows it keeps.
+- `RouteDef.names`: its parameters' names, in order.
+- `bench/routing.grav`: benchmarks.
+
+### Changed
+
+- A route with parameters is matched about 10% faster, and a controller action is called
+  with less work: names come from the route, not a new list per request.
+
+### Fixed
+
+- `RateLimiter` forgot every window after an hour, so a `Limit.perDay()` allowance started
+  again early on a busy server; and it kept windows of a second or a minute for that hour.
+  Each window is now dropped once it is over, and not before.
+- What a request matched (`req.matched`) was made by the first request that asked, without
+  a lock, so several first requests made it at once; it is made when the routes are
+  compiled, and again when `name()` or `describe()` is called later.
+- Two routes with a rest-of-path parameter of different names at one place
+  (`GET /d/{path*}`, `POST /d/{file*}`) each get their value under their own name.
+
 ## 0.3.4 (2026-12-15)
 
 - **Rate limits are counted per route.** Routes nobody named share their
